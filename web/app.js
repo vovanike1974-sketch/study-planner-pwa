@@ -544,21 +544,42 @@ async function importScreenshots(files) {
     const prompt = `Extract lessons from Hebrew timetable screenshots. Return ONLY JSON:
 {"lessons":[{"subject":"...","teacher":null,"room":null,"date":null,"weekday":0,"start":"HH:mm","end":"HH:mm","cycle":"everyWeek|weekA|weekB","materials":null,"cancelled":false}]}
 Weekly rows: date=null and weekday is 0=Sunday, 1=Monday, ..., 6=Saturday. Dated one-off update: ISO date YYYY-MM-DD and weekday=null. Use null for unreadable values; empty string only if the screenshot explicitly shows none. Never invent missing times. Read handwritten corrections and merged table cells; use the final corrected schedule. Only mark cancelled when explicitly shown. ${ocrLines}`;
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: state.settings.model,
-        messages: [{ role: "user", content: [
-          { type: "text", text: prompt },
-          ...images.map(url => ({ type: "image_url", image_url: { url } }))
-        ] }],
-        response_format: { type: "json_object" }
-      })
-    });
+    const isGemini = state.settings.provider === "gemini" || url.host === "generativelanguage.googleapis.com";
+    let response;
+    if (isGemini) {
+      const model = encodeURIComponent(state.settings.model || "gemini-2.5-flash");
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+      const parts = [{ text: prompt }];
+      for (const dataUrl of images) {
+        const [header, base64] = dataUrl.split(",", 2);
+        const mimeType = /^data:(.+);base64$/.exec(header)?.[1] || "image/jpeg";
+        parts.push({ inline_data: { mime_type: mimeType, data: base64 } });
+      }
+      response = await fetch(geminiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts }],
+          generationConfig: { responseMimeType: "application/json" }
+        })
+      });
+    } else {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model: state.settings.model,
+          messages: [{ role: "user", content: [
+            { type: "text", text: prompt },
+            ...images.map(url => ({ type: "image_url", image_url: { url } }))
+          ] }],
+          response_format: { type: "json_object" }
+        })
+      });
+    }
     if (!response.ok) {
       if (response.status === 401) {
-        throw new Error("401: מפתח ה‑API חסר או לא תקין עבור הכתובת שהוגדרה. אם זהו מפתח Gemini, הגדירו endpoint של Google AI Studio והזינו את המפתח מחדש.");
+        throw new Error("401: מפתח ה‑API חסר או לא תקין. עבור Gemini הזינו מפתח חדש מ‑Google AI Studio.");
       }
       if (response.status === 403) {
         throw new Error("403: לספק אין הרשאה לבקשה. בדקו הרשאות מפתח, מכסה חינמית או אמצעי תשלום.");
@@ -569,7 +590,8 @@ Weekly rows: date=null and weekday is 0=Sunday, 1=Monday, ..., 6=Saturday. Dated
       throw new Error(`שירות הזיהוי החזיר שגיאה (${response.status}). אם אין קוד HTTP, ייתכן שהספק חוסם בקשות מדפדפן (CORS).`);
     }
     const envelope = await response.json();
-    let content = envelope.choices?.[0]?.message?.content;
+    let content = envelope.choices?.[0]?.message?.content
+      ?? envelope.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("");
     if (Array.isArray(content)) content = content.map(part => part.text || "").join("");
     if (typeof content !== "string") throw new Error("תשובת השירות אינה בפורמט הצפוי.");
     content = content.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
