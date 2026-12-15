@@ -21,8 +21,9 @@ function blankState() {
     lessons: [],
     homework: [],
     settings: {
-      endpoint: "https://api.openai.com/v1/chat/completions",
-      model: "gpt-4o-mini",
+      provider: "gemini",
+      endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+      model: "gemini-2.5-flash",
       digestTime: "20:30",
       weekAAnchor: startOfWeek(new Date()).toISOString().slice(0, 10)
     },
@@ -34,7 +35,16 @@ function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
     if (!saved || !Array.isArray(saved.lessons) || !Array.isArray(saved.homework)) return blankState();
-    return { ...blankState(), ...saved, settings: { ...blankState().settings, ...saved.settings } };
+    const merged = { ...blankState(), ...saved, settings: { ...blankState().settings, ...saved.settings } };
+    if (
+      merged.settings.endpoint === "https://api.openai.com/v1/chat/completions" &&
+      merged.settings.model === "gpt-4o-mini"
+    ) {
+      merged.settings.provider = "gemini";
+      merged.settings.endpoint = blankState().settings.endpoint;
+      merged.settings.model = blankState().settings.model;
+    }
+    return merged;
   } catch (error) {
     console.error("Could not read the local planner data:", error);
     return blankState();
@@ -283,6 +293,12 @@ function renderSettings() {
       <p class="settings-note">${installed ? "האפליקציה מותקנת במסך הבית." : "להתקנה: פתחו ב‑Safari, לחצו שיתוף ואז ״הוסף למסך הבית״."}</p>
     </section>
     <section class="card"><h2>זיהוי צילומים</h2>
+      <div class="field"><label for="api-provider">ספק מודל</label>
+        <select id="api-provider">
+          <option value="gemini" ${state.settings.provider === "gemini" ? "selected" : ""}>Google Gemini — מכסה חינמית זמינה</option>
+          <option value="openai" ${state.settings.provider === "openai" ? "selected" : ""}>OpenAI-compatible</option>
+        </select>
+      </div>
       <div class="field"><label for="api-endpoint">כתובת API תואמת OpenAI</label><input id="api-endpoint" type="url" value="${escapeHTML(state.settings.endpoint)}" autocomplete="url" dir="ltr"></div>
       <div class="field"><label for="api-model">מודל Vision</label><input id="api-model" value="${escapeHTML(state.settings.model)}" autocomplete="off" dir="ltr"></div>
       <div class="field"><label for="api-key">מפתח API (לא נשמר)</label><input id="api-key" type="password" value="${escapeHTML(apiKey)}" autocomplete="off" dir="ltr"></div>
@@ -416,7 +432,9 @@ function splitTags(value) {
 function saveSettingsFromForm() {
   const endpoint = document.querySelector("#api-endpoint")?.value.trim();
   const model = document.querySelector("#api-model")?.value.trim();
+  const provider = document.querySelector("#api-provider")?.value || "gemini";
   if (!endpoint || !model) return showToast("יש למלא כתובת API ושם מודל.");
+  state.settings.provider = provider;
   state.settings.endpoint = endpoint;
   state.settings.model = model;
   apiKey = document.querySelector("#api-key")?.value.trim() || "";
@@ -476,6 +494,7 @@ function addNotificationTimer(at, title, body) {
 
 async function imageAsDataURL(file) {
   if (!file.type.startsWith("image/")) throw new Error("נבחר קובץ שאינו תמונה.");
+  if (file.size > 12 * 1024 * 1024) throw new Error(`התמונה "${file.name}" גדולה מ־12MB.`);
   const image = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
@@ -487,6 +506,15 @@ async function imageAsDataURL(file) {
 
 async function importScreenshots(files) {
   if (!files.length) return;
+  if (files.length > 6) {
+    picker.value = "";
+    return showToast("אפשר לייבא עד 6 צילומים בכל פעם.");
+  }
+  const totalSize = [...files].reduce((sum, file) => sum + file.size, 0);
+  if (totalSize > 30 * 1024 * 1024) {
+    picker.value = "";
+    return showToast("הצילומים יחד גדולים מ־30MB. בחרו פחות צילומים.");
+  }
   if (!apiKey) {
     picker.value = "";
     return showToast("הכניסו קודם מפתח API בהגדרות. המפתח לא נשמר לאחר סגירת הלשונית.");
@@ -495,12 +523,23 @@ async function importScreenshots(files) {
   let url;
   try { url = new URL(endpoint); } catch { return showToast("כתובת API אינה תקינה."); }
   if (url.protocol !== "https:") return showToast("יש להשתמש בכתובת HTTPS.");
+  if (!confirm(`להעלות את הצילומים אל ${url.host}? מפתח ה‑API והתמונות יישלחו לשירות שבחרתם.`)) {
+    picker.value = "";
+    return;
+  }
 
   const button = document.querySelector("#quick-import");
   button.disabled = true;
   button.textContent = "…";
   try {
-    const images = await Promise.all([...files].slice(0, 12).map(imageAsDataURL));
+    const images = [];
+    let encodedSize = 0;
+    for (const file of files) {
+      const image = await imageAsDataURL(file);
+      encodedSize += image.length;
+      if (encodedSize > 16 * 1024 * 1024) throw new Error("הצילומים המוכנים גדולים מדי לשליחה.");
+      images.push(image);
+    }
     const ocrLines = "OCR מקומי בדפדפן אינו זמין באופן אחיד ב‑iOS; פענח את הטקסט והטבלה ישירות מהתמונות.";
     const prompt = `Extract lessons from Hebrew timetable screenshots. Return ONLY JSON:
 {"lessons":[{"subject":"...","teacher":null,"room":null,"date":null,"weekday":0,"start":"HH:mm","end":"HH:mm","cycle":"everyWeek|weekA|weekB","materials":null,"cancelled":false}]}
@@ -791,6 +830,19 @@ appView.addEventListener("change", event => {
   if (!input) return;
   const item = state.homework.find(x => x.id === input.dataset.id);
   if (item) { item.done = input.checked; persist(); renderHomework(); }
+});
+
+appView.addEventListener("change", event => {
+  if (event.target.id !== "api-provider") return;
+  const endpoint = document.querySelector("#api-endpoint");
+  const model = document.querySelector("#api-model");
+  if (event.target.value === "gemini") {
+    endpoint.value = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+    model.value = "gemini-2.5-flash";
+  } else {
+    endpoint.value = "https://api.openai.com/v1/chat/completions";
+    model.value = "gpt-4o-mini";
+  }
 });
 
 function refresh() {
