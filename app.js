@@ -517,7 +517,18 @@ Weekly rows: date=null and weekday is 0=Sunday, 1=Monday, ..., 6=Saturday. Dated
         response_format: { type: "json_object" }
       })
     });
-    if (!response.ok) throw new Error(`שירות הזיהוי החזיר שגיאה (${response.status}). ייתכן שהספק חוסם בקשות מדפדפן (CORS).`);
+    if (!response.ok) {
+      if (response.status === 401) {
+        throw new Error("401: מפתח ה‑API חסר או לא תקין עבור הכתובת שהוגדרה. אם זהו מפתח Gemini, הגדירו endpoint של Google AI Studio והזינו את המפתח מחדש.");
+      }
+      if (response.status === 403) {
+        throw new Error("403: לספק אין הרשאה לבקשה. בדקו הרשאות מפתח, מכסה חינמית או אמצעי תשלום.");
+      }
+      if (response.status === 429) {
+        throw new Error("429: מכסת הבקשות הסתיימה. המתינו או בדקו את המכסה בחשבון ספק ה‑API.");
+      }
+      throw new Error(`שירות הזיהוי החזיר שגיאה (${response.status}). אם אין קוד HTTP, ייתכן שהספק חוסם בקשות מדפדפן (CORS).`);
+    }
     const envelope = await response.json();
     let content = envelope.choices?.[0]?.message?.content;
     if (Array.isArray(content)) content = content.map(part => part.text || "").join("");
