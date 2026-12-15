@@ -1,0 +1,14 @@
+{
+  "name": "המערכת שלי — מתכנן לימודים",
+  "short_name": "המערכת שלי",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f4fa",
+  "theme_color": "#f5f4fa",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

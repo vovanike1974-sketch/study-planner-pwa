@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f4fa">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="המערכת שלי">
+  <title>המערכת שלי</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow" id="today-date"></p>
+      <h1 id="page-title">היום</h1>
+    </div>
+    <button class="icon-button" id="quick-import" aria-label="ייבוא צילום מערכת" title="ייבוא צילום מערכת">＋</button>
+  </header>
+
+  <main id="app-view" aria-live="polite"></main>
+
+  <nav class="tabbar" aria-label="ניווט ראשי">
+    <button class="tab active" data-tab="today"><span>☀</span>היום</button>
+    <button class="tab" data-tab="schedule"><span>▦</span>מערכת</button>
+    <button class="tab" data-tab="homework"><span>✓</span>שיעורי בית</button>
+    <button class="tab" data-tab="settings"><span>⚙</span>הגדרות</button>
+  </nav>
+
+  <input id="image-picker" type="file" accept="image/*" multiple hidden>
+  <dialog id="lesson-dialog"></dialog>
+  <dialog id="review-dialog"></dialog>
+  <dialog id="homework-dialog"></dialog>
+  <div id="toast" class="toast" role="status"></div>
+</body>
+</html>
